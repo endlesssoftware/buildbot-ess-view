@@ -65,13 +65,20 @@
       (Array.isArray(v) ? v : [v]).forEach((x) => q.append(k, x));
     }
     const qs = q.toString();
-    const r = await fetch(API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    if (!r.ok) {
-      let msg = r.status + ' ' + r.statusText;
-      try { const j = await r.json(); if (j.error) msg = typeof j.error === 'string' ? j.error : (j.error.message || msg); } catch (e) { /* not json */ }
-      throw new Error(msg);
-    }
-    return r.json();
+    // A stalled request would hold up every later refresh, so give up after 30 s
+    // (headers or body); the next refresh retries.
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const r = await fetch(API + path + (qs ? '?' + qs : ''), { credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: ctl.signal });
+      if (!r.ok) {
+        let msg = r.status + ' ' + r.statusText;
+        try { const j = await r.json(); if (j.error) msg = typeof j.error === 'string' ? j.error : (j.error.message || msg); } catch (e) { /* not json */ }
+        throw new Error(msg);
+      }
+      return await r.json();
+    } catch (e) {
+      throw ctl.signal.aborted ? new Error('Buildbot did not respond in time') : e;
+    } finally { clearTimeout(timer); }
   }
   // Collection endpoints return {<name>: [...], meta: {...}}
   async function list(path, params) {
