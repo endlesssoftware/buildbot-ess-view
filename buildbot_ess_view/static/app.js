@@ -614,6 +614,159 @@
     };
   }
 
+  // ----- grid and console
+  // Both group recent buildsets by the source they built (codebase + revision), so
+  // rebuilds and triggered builds of the same commit share a column/card. Each
+  // builder shows its latest build for that source, or a pending request.
+  const authorName = (a) => String(a || '').replace(/\s*<[^>]*>\s*$/, '');
+  async function revisionMatrix(limit) {
+    const [bmap, bsets, changes] = await Promise.all([builderMap(),
+      list('buildsets', { order: '-bsid', limit }),
+      list('changes', { order: '-changeid', limit: 200 })]);
+    if (!bsets.length) return { bmap, groups: [] };
+    const reqs = await list('buildrequests', { buildsetid__ge: Math.min(...bsets.map((s) => s.bsid)),
+      field: ['buildrequestid', 'buildsetid', 'builderid', 'claimed', 'complete', 'results'] });
+    const builds = reqs.length ? await list('builds', { buildrequestid__ge: Math.min(...reqs.map((r) => r.buildrequestid)),
+      property: 'got_revision' }) : [];
+    const byRev = new Map();
+    changes.forEach((c) => { if (c.revision && !byRev.has(c.revision)) byRev.set(c.revision, c); });
+    const reqsOf = new Map(), buildsOf = new Map(), bsOfReq = new Map();
+    reqs.forEach((r) => { bsOfReq.set(r.buildrequestid, r.buildsetid); (reqsOf.get(r.buildsetid) || reqsOf.set(r.buildsetid, []).get(r.buildsetid)).push(r); });
+    builds.forEach((b) => { const bs = bsOfReq.get(b.buildrequestid); if (bs != null) (buildsOf.get(bs) || buildsOf.set(bs, []).get(bs)).push(b); });
+    // Key a buildset by the revisions it asked for; a forced build without one falls
+    // back to the revision its builds actually checked out (got_revision).
+    const keyOf = (s) => {
+      const sss = s.sourcestamps || [];
+      if (sss.length && sss.every((x) => x.revision)) return [sss.map((x) => (x.codebase || '') + '@' + x.revision).join('|'), sss[0].revision];
+      for (const b of buildsOf.get(s.bsid) || []) {
+        const gr = propVal(b.properties, 'got_revision');
+        if (typeof gr === 'string' && gr) return ['@' + gr, gr];
+        if (gr && typeof gr === 'object' && Object.keys(gr).length) {
+          return [Object.keys(gr).sort().map((cb) => cb + '@' + gr[cb]).join('|'), Object.values(gr)[0]];
+        }
+      }
+      return ['bs' + s.bsid, null];
+    };
+    const groups = new Map();
+    bsets.forEach((s) => {
+      const [key, rev] = keyOf(s);
+      let g = groups.get(key);
+      if (!g) {
+        const ss = Object.assign({}, (s.sourcestamps || [])[0] || {});
+        if (rev) ss.revision = rev;
+        g = { key, ss, change: byRev.get(rev) || null, bset: s, cells: {} };
+        groups.set(key, g);
+      }
+      g.origin = s; // oldest buildset seen for this source: what started the run
+      (reqsOf.get(s.bsid) || []).forEach((r) => {
+        if (!r.claimed && !r.complete && !g.cells[r.builderid]) g.cells[r.builderid] = { pending: true, builderid: r.builderid, complete: false };
+      });
+      (buildsOf.get(s.bsid) || []).forEach((b) => {
+        const c = g.cells[b.builderid];
+        if (!c || c.pending || b.buildid > c.buildid) g.cells[b.builderid] = b;
+      });
+    });
+    // Buildsets arrive newest first, so groups keep newest-first order.
+    return { bmap, groups: Array.from(groups.values()).filter((g) => Object.keys(g.cells).length) };
+  }
+  function groupInfo(g) {
+    const c = g.change, ss = g.ss || {};
+    const proj = String(ss.project || ss.repository || '').replace(/\.git$/, '').split('/').pop();
+    return {
+      title: c ? (c.comments || '').split('\n')[0] || '(no comment)'
+        : (ss.revision ? (proj ? proj + ' @ ' : '') + shortRev(ss.revision) : ((g.origin || g.bset).reason || 'Build')),
+      rev: shortRev(ss.revision), branch: ss.branch || (c && c.branch) || '',
+      author: c ? authorName(c.author) : '', when: c ? c.when_timestamp : g.bset.submitted_at,
+    };
+  }
+  function groupMeta(g) {
+    const i = groupInfo(g);
+    return [esc(i.author), i.rev ? '<span class="mono">' + esc(i.rev) + '</span>' : '',
+      i.branch ? '<i class="bi bi-git"></i> ' + esc(i.branch) : '', fmtAgo(i.when)].filter(Boolean).join(' &middot; ');
+  }
+  function cellLink(c, bmap, label) {
+    const cls = c.pending ? 'pending' : rclass(c);
+    const tip = esc(((bmap[c.builderid] || {}).name || c.builderid) + (c.pending ? ': pending' : ' #' + c.number + ': ' + cls));
+    return c.pending ? `<span class="${label ? 'chip' : 'sq'} r-pending" title="${tip}">${label || ''}</span>`
+      : `<a class="${label ? 'chip' : 'sq'} r-${cls}" href="#/builders/${c.builderid}/builds/${c.number}" title="${tip}">${label || c.number}</a>`;
+  }
+  function groupChips(g, bmap) {
+    return Object.values(g.cells).sort((a, b) => ((bmap[a.builderid] || {}).name || '').localeCompare((bmap[b.builderid] || {}).name || ''))
+      .map((c) => cellLink(c, bmap, esc((bmap[c.builderid] || {}).name || c.builderid) + (c.pending ? '' : ' #' + c.number))).join('');
+  }
+  function groupDetail(g, bmap) {
+    const c = g.change, ss = g.ss || {};
+    return (c && (c.comments || '').includes('\n') ? `<pre class="small mb-2" style="white-space:pre-wrap">${esc(c.comments)}</pre>` : '') +
+      kv([['Author', c && c.author], ['Branch', ss.branch], ['Project', ss.project || (c && c.project)],
+        ['Revision', ss.revision ? '<span class="mono" style="word-break:break-all">' + esc(ss.revision) + '</span>' : '', true],
+        ['When', fmtTime(c ? c.when_timestamp : g.bset.submitted_at)], ['Reason', (g.origin || g.bset).reason],
+        ['Link', c && c.revlink ? `<a target="_blank" rel="noopener" href="${esc(c.revlink)}">open</a>` : '', true]]) +
+      `<div class="chips mt-3">${groupChips(g, bmap)}</div>`;
+  }
+  // Grid and Console sit in the desktop sidebar; on a phone they are reached from More.
+  const wide = () => matchMedia('(min-width: 992px)').matches;
+  function matrixView(kind) {
+    const v = {
+      tab: wide() ? kind : 'more', back: wide() ? null : '#/more',
+      title: kind === 'grid' ? 'Grid' : 'Console', limit: 50, q: '', branch: '', data: null,
+      toolbar() {
+        return `<div class="d-flex gap-2">${kind === 'grid' ? '<input id="bq" type="search" class="form-control form-control-sm" placeholder="Filter builders" autocomplete="off">' : ''}
+          <select id="mbranch" class="form-select form-select-sm ${kind === 'grid' ? 'w-auto' : ''}" aria-label="Branch"><option value="">All branches</option></select></div>`;
+      },
+      async render() {
+        v.data = await revisionMatrix(v.limit);
+        const sel = $('#mbranch');
+        if (sel) {
+          const brs = Array.from(new Set(v.data.groups.map((g) => g.ss.branch).filter(Boolean))).sort();
+          const want = '<option value="">All branches</option>' + brs.map((b) => `<option ${b === v.branch ? 'selected' : ''}>${esc(b)}</option>`).join('');
+          if (sel.dataset.opts !== want) { sel.innerHTML = want; sel.dataset.opts = want; }
+        }
+        return v.paint();
+      },
+      paint() {
+        if (!v.data) return '';
+        const { bmap } = v.data;
+        const groups = v.data.groups.filter((g) => !v.branch || g.ss.branch === v.branch);
+        v.shown = groups;
+        const more = v.data.groups.length && v.limit < 1000
+          ? '<div class="d-grid mt-2"><button class="btn btn-outline-secondary btn-sm" data-action="more-builds">Show more</button></div>' : '';
+        if (!groups.length) return empty('No builds for this branch yet') + more;
+        if (kind === 'console') {
+          return '<div class="list-group">' + groups.map((g, i) => {
+            const info = groupInfo(g);
+            return `<div class="list-group-item">
+              <div role="button" data-action="group" data-i="${i}"><div class="fw-semibold" style="word-break:break-word">${esc(info.title)}</div>
+              <div class="meta text-truncate">${groupMeta(g)}</div></div>
+              <div class="chips mt-2">${groupChips(g, bmap)}</div></div>`;
+          }).join('') + '</div>' + more;
+        }
+        const q = v.q.trim().toLowerCase();
+        const ids = new Set();
+        groups.forEach((g) => Object.keys(g.cells).forEach((id) => ids.add(+id)));
+        const rows = Array.from(ids).map((id) => bmap[id] || { builderid: id, name: 'builder ' + id, tags: [] })
+          .filter((b) => !q || b.name.toLowerCase().includes(q) || (b.tags || []).some((t) => t.toLowerCase().includes(q)))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (!rows.length) return empty('No builders match') + more;
+        const head = groups.map((g, i) => {
+          const info = groupInfo(g);
+          return `<th scope="col"><button class="gh" data-action="group" data-i="${i}" title="${esc(info.title)}">
+            <span class="mono">${esc(info.rev.slice(0, 6) || '#' + g.bset.bsid)}</span><span>${esc(fmtAgo(info.when).replace(' ago', ''))}</span></button></th>`;
+        }).join('');
+        const body = rows.map((b) => `<tr><th scope="row"><a href="#/builders/${b.builderid}">${esc(b.name)}</a></th>` +
+          groups.map((g) => `<td>${g.cells[b.builderid] ? cellLink(g.cells[b.builderid], bmap) : ''}</td>`).join('') + '</tr>').join('');
+        return `<div class="gridwrap"><table class="bbgrid"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>` +
+          '<div class="meta mt-2">Newest on the left. Tap a column heading for the commit.</div>' + more;
+      },
+    };
+    return v;
+  }
+  function openSheet(title, html) {
+    $('#sheet-title').textContent = title;
+    $('#sheet-body').innerHTML = html;
+    sheet = sheet || new bootstrap.Offcanvas($('#sheet'));
+    sheet.show();
+  }
+
   // ----- more
   function moreView() {
     return {
@@ -628,7 +781,10 @@
         const loginBtn = noAuth ? '' : (cfg.auth.oauth2
           ? `<a class="btn btn-sm btn-primary" href="${ROOT}auth/login">Log in</a>`
           : '<button class="btn btn-sm btn-primary" data-action="login">Log in</button>');
-        let h = section('Account') + card(logged
+        let h = section('Views') + '<div class="list-group">' +
+          '<a class="list-group-item list-group-item-action d-flex gap-3 align-items-center" href="#/grid"><i class="bi bi-grid-3x3"></i><span>Grid<span class="meta d-block">Builders against recent revisions</span></span></a>' +
+          '<a class="list-group-item list-group-item-action d-flex gap-3 align-items-center" href="#/console"><i class="bi bi-list-columns-reverse"></i><span>Console<span class="meta d-block">Recent revisions and their builds</span></span></a></div>';
+        h += section('Account') + card(logged
           ? `<div class="d-flex justify-content-between align-items-center gap-2"><div style="min-width:0"><div class="fw-semibold text-truncate">${esc(u.full_name || u.username || u.email)}</div><div class="meta text-truncate">${esc(u.email && u.email !== (u.full_name || u.username) ? u.email : '')}</div></div>
               <button class="btn btn-sm btn-outline-secondary flex-shrink-0" data-action="logout">Log out</button></div>`
           : `<div class="d-flex justify-content-between align-items-center gap-2"><div><div class="fw-semibold">Anonymous</div><div class="meta">${noAuth ? 'This master has no authentication configured' : (cfg.auth.oauth2 ? 'Log in via the standard UI, then return here' : 'Log in to force, stop or rebuild')}</div></div>
@@ -781,6 +937,10 @@
     else if (a === 'log-earlier') act(() => cur.earlier());
     else if (a === 'log-err') cur.nextErr();
     else if (a === 'login') openLogin();
+    else if (a === 'group' && cur.shown) {
+      const g = cur.shown[+el.dataset.i];
+      if (g) openSheet(groupInfo(g).title, groupDetail(g, cur.data.bmap));
+    }
     else if (a === 'logout') act(async () => { await fetch(ROOT + 'auth/logout', { credentials: 'same-origin', redirect: 'manual' }); configCache = null; }, 'Logged out');
   });
   document.addEventListener('input', (e) => {
@@ -789,6 +949,7 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.name === 'bf' && cur && cur.paint) { cur.filter = t.value; lastHtml = main.innerHTML = cur.paint(); }
+    if (t.id === 'mbranch' && cur && cur.paint) { cur.branch = t.value; lastHtml = main.innerHTML = cur.paint(); }
     if (t.dataset && t.dataset.setting) {
       const k = t.dataset.setting;
       settings[k] = t.type === 'checkbox' ? t.checked : (k === 'interval' ? +t.value : t.value);
@@ -803,6 +964,7 @@
     [/^\/builders\/(\d+)\/builds\/(\d+)$/, buildView], [/^\/logs\/(\d+)$/, logView],
     [/^\/workers$/, workersView], [/^\/workers\/(\d+)$/, workerView],
     [/^\/changes$/, changesView], [/^\/pending$/, pendingView], [/^\/more$/, moreView],
+    [/^\/grid$/, () => matrixView('grid')], [/^\/console$/, () => matrixView('console')],
   ];
   let cur = null, seq = 0, lastHtml = '', busy = false, again = false, siteTitle = 'Buildbot';
   const spinner = '<div class="text-center py-5"><div class="spinner-border text-secondary" role="status"></div></div>';

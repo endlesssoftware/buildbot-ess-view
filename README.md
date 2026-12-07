@@ -44,7 +44,13 @@ installs, upgrading and troubleshooting.
 * **Workers** - connected / paused / offline, running count, worker info;
   pause, resume and graceful stop.
 * **Changes** - recent changes with comments, files and revision link.
-* **More** - log in/out, refresh interval, light/dark theme, schedulers,
+* **Grid** - builders against recent revisions, newest first, one coloured
+  square per build; tap a column heading for the commit. Filter by builder
+  name or branch.
+* **Console** - recent revisions as cards, each with a chip per builder
+  showing that builder's latest result for it. Filter by branch.
+* **More** - Grid and Console (on a phone; they're in the sidebar on a
+  desktop), log in/out, refresh interval, light/dark theme, schedulers,
   masters, versions, link to the standard UI.
 
 On screens 992px and wider the bottom tab bar becomes a left sidebar, lists
