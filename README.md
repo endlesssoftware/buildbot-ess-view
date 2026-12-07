@@ -9,7 +9,9 @@ Developed and tested against Buildbot 4.3.0 (Python 3.13, Twisted 26.10).
 
 ## Install
 
-On the master host, in the same Python environment as Buildbot:
+Download the wheel from the
+[latest release](https://github.com/endlesssoftware/buildbot-ess-view/releases/latest)
+and, on the master host, in the same Python environment as Buildbot:
 
     pip install buildbot_ess_view-0.1.0-py3-none-any.whl
 
@@ -17,12 +19,11 @@ In `master.cfg`, add the plugin to the existing `www` plugins:
 
     c['www']['plugins']['ess_view'] = {}
 
-Then `buildbot reconfig <masterdir>` (or restart) and browse to
+Then restart the master and browse to `<buildbotURL>plugins/ess_view/`.
+On a phone, use "Add to Home Screen" to get an app-style icon.
 
-    <buildbotURL>plugins/ess_view/
-
-e.g. `http://buildbot.example.com/plugins/ess_view/`. On the
-phone, use "Add to Home Screen" to get an app-style icon.
+See [INSTALL.md](INSTALL.md) for full instructions, including offline
+installs, upgrading and troubleshooting.
 
 ## What it shows
 
