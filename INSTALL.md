@@ -181,3 +181,42 @@ will fail to start.
 | `plugins/ess_view/` returns 404 | Check the `master.cfg` key is `ess_view`, then restart (not only reconfig) the master. Include the trailing slash in the URL. |
 | Page loads but stays empty, or the status dot stays grey | Open the browser console. The page uses the master's `api/v2` and websocket, so check any reverse proxy passes websocket upgrades through. |
 | Stop, rebuild or force fails with a permission or origin error | Log in under **More**, or for OAuth log in through the standard UI. Check your `authz` rules. Browse using the host name in `buildbotURL`. |
+| Pages sometimes show "Buildbot did not respond in time" on Buildbot 4.3.x | See [Stalled API responses on Buildbot 4.3](#stalled-api-responses-on-buildbot-43). |
+
+### Stalled API responses on Buildbot 4.3
+
+Buildbot 4.3.0 writes REST API responses from a worker thread, which Twisted
+doesn't support. Larger responses (roughly 25 KB and up) can stop part-way and
+never finish. This affects the standard UI too. ESS View gives up after 30
+seconds and shows "Buildbot did not respond in time". The database isn't
+involved, so changing from SQLite won't help.
+
+The bug is fixed in Buildbot 4.4.0
+([buildbot/buildbot#9260](https://github.com/buildbot/buildbot/pull/9260)).
+Until you can upgrade, add this to the end of `master.cfg`. It only applies to
+4.3.x, and it should be removed after upgrading:
+
+```python
+# Buildbot 4.3.0 writes REST responses from a worker thread, which can leave
+# large responses stalled part-way. Fixed upstream in 4.4.0 (PR #9260).
+# Encode in the thread, write from the reactor. Remove after upgrading.
+import buildbot as _bb, buildbot.www.rest as _bb_rest
+from twisted.internet import reactor as _reactor
+if _bb.version.startswith("4.3."):
+    def _write_json_data(request, encoder, data):
+        body = encoder.encode(data).encode("utf-8")
+        def send():
+            if _bb_rest._is_request_finished(request):
+                return
+            request.setHeader(b"content-length", str(len(body)).encode())
+            if request.method != b"HEAD":
+                request.write(body)
+        _reactor.callFromThread(send)  # queued ahead of the thread result, so runs before finish()
+    _bb_rest.V2RootResource._write_json_data = staticmethod(_write_json_data)
+```
+
+Then run `buildbot checkconfig` and reload the master. If the master runs
+under systemd with `buildbot start --nodaemon`, there is no `twistd.pid` and
+`buildbot reconfig` fails; send the process a SIGHUP instead:
+
+    kill -HUP $(systemctl show -p MainPID --value buildbot-master)
