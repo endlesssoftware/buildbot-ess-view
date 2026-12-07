@@ -38,16 +38,16 @@ In the steps below, `pip` means that environment's `pip`.
 
 **From the release URL** (the master host needs internet access):
 
-    pip install https://github.com/endlesssoftware/buildbot-ess-view/releases/download/v0.1.1/buildbot_ess_view-0.1.1-py3-none-any.whl
+    pip install https://github.com/endlesssoftware/buildbot-ess-view/releases/download/v0.2.0/buildbot_ess_view-0.2.0-py3-none-any.whl
 
 **From a downloaded file.** Use this if the master is on an isolated network:
 download the wheel on another machine, copy it to the master, then run:
 
-    pip install ./buildbot_ess_view-0.1.1-py3-none-any.whl
+    pip install ./buildbot_ess_view-0.2.0-py3-none-any.whl
 
 With the GitHub CLI you can download the wheel like this:
 
-    gh release download v0.1.1 -R endlesssoftware/buildbot-ess-view -p '*.whl'
+    gh release download v0.2.0 -R endlesssoftware/buildbot-ess-view -p '*.whl'
 
 The plugin needs nothing from the internet at run time. Bootstrap and its
 icons are bundled.

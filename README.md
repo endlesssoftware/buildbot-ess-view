@@ -13,7 +13,7 @@ Download the wheel from the
 [latest release](https://github.com/endlesssoftware/buildbot-ess-view/releases/latest)
 and, on the master host, in the same Python environment as Buildbot:
 
-    pip install buildbot_ess_view-0.1.1-py3-none-any.whl
+    pip install buildbot_ess_view-0.2.0-py3-none-any.whl
 
 In `master.cfg`, add the plugin to the existing `www` plugins:
 
