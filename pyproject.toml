@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "buildbot-ess-view"
+version = "0.1.0"
+description = "Bootstrap-based responsive dashboard plugin for Buildbot"
+readme = "README.md"
+license = { text = "GPL-2.0-only" }
+requires-python = ">=3.8"
+authors = [{ name = "Endless Software Solutions" }]
+classifiers = ["Framework :: Buildbot", "Programming Language :: Python :: 3"]
+
+[project.entry-points."buildbot.www"]
+ess_view = "buildbot_ess_view:ep"
+
+[tool.setuptools]
+packages = ["buildbot_ess_view"]
+
+[tool.setuptools.package-data]
+buildbot_ess_view = ["VERSION", "static/*", "static/vendor/*", "static/vendor/fonts/*"]

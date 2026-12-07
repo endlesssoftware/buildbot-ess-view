@@ -1,0 +1,10 @@
+{
+  "name": "Buildbot ESS View",
+  "short_name": "Buildbot",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#212529",
+  "theme_color": "#212529",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
