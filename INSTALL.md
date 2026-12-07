@@ -149,7 +149,7 @@ ESS View.
        sudo rm /etc/nginx/sites-enabled/default
        sudo nginx -t
        buildbot restart <masterdir>
-       sudo systemctl reload nginx
+       sudo systemctl restart nginx
 
 Bookmarks to the standard UI without `?ui=standard`, such as
 `http://<host>/#/builders`, now open ESS View instead.
