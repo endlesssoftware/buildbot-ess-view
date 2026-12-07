@@ -100,6 +100,60 @@ another name for the same server.
 
 On a phone, use **Add to Home Screen** for an app-style icon.
 
+## Making ESS View the default page
+
+Buildbot always serves its own UI at `/` and has no setting to change that.
+To open ESS View at `http://<host>/`, put a reverse proxy such as nginx in
+front of Buildbot and have it redirect a bare `/` to `/plugins/ess_view/`.
+
+ESS View links to the standard UI as `/?ui=standard`, so the redirect must
+apply only when there is no query string. Otherwise those links lead back to
+ESS View.
+
+1. Make Buildbot listen only on localhost. In `master.cfg`:
+
+       c['www']['port'] = 'tcp:8010:interface=127.0.0.1'
+
+   Keep `c['buildbotURL']` set to the address people use, e.g.
+   `http://buildbot.example.com/`.
+
+2. Install nginx (`sudo apt install nginx` on Debian) and create
+   `/etc/nginx/sites-available/buildbot`:
+
+       server {
+           listen 80;
+           server_name buildbot.example.com;
+
+           location = / {
+               if ($args = "") { return 302 /plugins/ess_view/; }
+               proxy_pass http://127.0.0.1:8010;
+               include /etc/nginx/proxy_params;
+           }
+
+           location / {
+               proxy_pass http://127.0.0.1:8010;
+               include /etc/nginx/proxy_params;
+               proxy_http_version 1.1;
+               proxy_set_header Upgrade $http_upgrade;
+               proxy_set_header Connection "upgrade";
+               proxy_read_timeout 1h;
+           }
+       }
+
+   The `Upgrade` and `Connection` headers pass the websocket through, which
+   ESS View uses for live updates.
+
+3. Enable the site and restart both:
+
+       sudo ln -s /etc/nginx/sites-available/buildbot /etc/nginx/sites-enabled/
+       sudo rm /etc/nginx/sites-enabled/default
+       sudo nginx -t
+       buildbot restart <masterdir>
+       sudo systemctl reload nginx
+
+Bookmarks to the standard UI without `?ui=standard`, such as
+`http://<host>/#/builders`, now open ESS View instead.
+
 ## Upgrading
 
 Install the new wheel over the old one:
