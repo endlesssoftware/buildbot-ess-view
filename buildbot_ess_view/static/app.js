@@ -8,6 +8,8 @@
   // root is whatever precedes that (handles reverse-proxy sub-paths too).
   const ROOT = location.pathname.replace(/plugins\/[^/]+\/.*$/, '');
   const API = ROOT + 'api/v2/';
+  // Marked so a proxy redirecting a bare / to this view lets the stock UI through.
+  const STD_UI = ROOT + '?ui=standard';
   const $ = (s, el) => (el || document).querySelector(s);
   const main = $('#main'), toolbar = $('#toolbar');
 
@@ -647,12 +649,12 @@
             <span class="badge rbadge r-${m.active ? 'success' : 'failure'} align-self-start">${m.active ? 'active' : 'inactive'}</span></div>
             <div class="meta">last active ${fmtAgo(m.last_active)}</div></div>`).join('') + '</div>';
         h += section('Versions') + card(kv((cfg.versions || []).map((x) => [x[0], x[1]])));
-        h += `<div class="d-grid mt-3"><a class="btn btn-outline-secondary" href="${ROOT}"><i class="bi bi-box-arrow-up-right"></i> Open the standard Buildbot UI</a></div>`;
+        h += `<div class="d-grid mt-3"><a class="btn btn-outline-secondary" href="${STD_UI}"><i class="bi bi-box-arrow-up-right"></i> Open the standard Buildbot UI</a></div>`;
         return h;
       },
     };
   }
-  const fullUiLink = (hash) => `<div class="text-center mt-3"><a class="meta" href="${ROOT}${hash}">Open in the standard UI</a></div>`;
+  const fullUiLink = (hash) => `<div class="text-center mt-3"><a class="meta" href="${STD_UI}${hash}">Open in the standard UI</a></div>`;
 
   // ---------------------------------------------------------------- force build sheet
   let sheet = null;
