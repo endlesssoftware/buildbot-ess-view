@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "buildbot-ess-view"
-version = "0.1.0"
+version = "0.1.1"
 description = "Bootstrap-based responsive dashboard plugin for Buildbot"
 readme = "README.md"
 license = { text = "GPL-2.0-only" }
