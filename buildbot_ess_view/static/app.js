@@ -301,8 +301,10 @@
       tab: 'builders', title: 'Build #' + number, back: '#/builders/' + builderid,
       logs: new Map(), tails: new Map(), br: null, bset: null, build: null,
       async render() {
-        const [bmap, b] = await Promise.all([builderMap(), one('builders/' + builderid + '/builds/' + number, { property: '*' })]);
-        if (!b) return empty('Build not found');
+        const [bmap, b, latest] = await Promise.all([builderMap(), one('builders/' + builderid + '/builds/' + number, { property: '*' })
+          .catch((e) => { if (/not found/i.test(e.message)) return null; throw e; }),
+          one('builders/' + builderid + '/builds', { order: '-number', limit: 1, field: 'number' }).catch(() => null)]);
+        if (!b) return empty('Build #' + number + ' not found') + `<div class="text-center"><a href="#/builders/${builderid}">Back to the builder</a></div>`;
         v.build = b;
         const bname = (bmap[builderid] || {}).name || 'builder ' + builderid;
         setTitle(bname + ' #' + number);
@@ -352,8 +354,8 @@
         h += '<div class="d-flex gap-2 mb-1">' + (b.complete
           ? `<button class="btn btn-outline-primary flex-fill" data-action="rebuild"><i class="bi bi-arrow-repeat"></i> Rebuild</button>`
           : `<button class="btn btn-outline-danger flex-fill" data-action="stop"><i class="bi bi-stop-fill"></i> Stop build</button>`) +
-          (number > 1 ? `<a class="btn btn-outline-secondary" href="#/builders/${builderid}/builds/${number - 1}" aria-label="Previous build"><i class="bi bi-chevron-left"></i></a>` : '') +
-          `<a class="btn btn-outline-secondary" href="#/builders/${builderid}/builds/${+number + 1}" aria-label="Next build"><i class="bi bi-chevron-right"></i></a></div>`;
+          navBtn(number > 1, `#/builders/${builderid}/builds/${number - 1}`, 'Previous build', 'chevron-left') +
+          navBtn(!latest || latest.number > number, `#/builders/${builderid}/builds/${+number + 1}`, 'Next build', 'chevron-right') + '</div>';
 
         h += '</div><div class="bg-steps">' + section('Steps (' + visible.length + ')') + '<div class="list-group">' + visible.map((s) => {
           const sid = 'step-' + s.stepid, open = isOpen(sid, defOpen(s));
@@ -654,6 +656,10 @@
       },
     };
   }
+  // Previous/next build arrows; greyed out when there is no build to go to.
+  const navBtn = (ok, href, label, icon) => ok
+    ? `<a class="btn btn-outline-secondary" href="${href}" aria-label="${label}"><i class="bi bi-${icon}"></i></a>`
+    : `<a class="btn btn-outline-secondary disabled" aria-disabled="true" tabindex="-1" aria-label="${label}"><i class="bi bi-${icon}"></i></a>`;
   const fullUiLink = (hash) => `<div class="text-center mt-3"><a class="meta" href="${STD_UI}${hash}">Open in the standard UI</a></div>`;
 
   // ---------------------------------------------------------------- force build sheet
